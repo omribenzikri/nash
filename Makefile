@@ -40,12 +40,13 @@ $(LIBCNTR_OBJ): override CFLAGS += -fPIC
 $(UTILS_OBJ):   override CFLAGS += -fPIC -fvisibility=hidden
 
 # ---- Dependencies ------------------------------------------------------------
-NASH_STATIC_LIBS      := ocispec blake3
-NASH_SHARED_LIBS      := uuid json-c sodium archive collectc sqlite3 smartcols
+NASH_STATIC_LIBS      := ocispec
+NASH_SHARED_LIBS      := uuid json-c sodium blake3 archive collectc sqlite3 smartcols
 NASH_INTERNAL_LIBS    := $(LIBCNTR_NAME)
 
 INIT_STATIC_LIBS      :=
-INIT_SHARED_LIBS      :=
+INIT_SHARED_LIBS      := sodium blake3 collectc
+INIT_INTERNAL_LIBS    := $(LIBCNTR_NAME)
 
 LIBCNTR_STATIC_LIBS   :=
 LIBCNTR_SHARED_LIBS   := uuid cap
@@ -54,7 +55,7 @@ LIBCNTR_SHARED_LIBS   := uuid cap
 .PHONY: all clean nash init libcntr
 .DELETE_ON_ERROR:
 
-all: nash
+all: nash init
 
 nash:    $(NASH_BIN)
 init:    $(INIT_BIN)

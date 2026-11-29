@@ -239,7 +239,7 @@ static int cntr_init(cntr_config_t *config)
     exit(EXIT_FAILURE);
 }
 
-static pid_t cntr_clone(cntr_config_t *config, int cgroup_fd)
+static pid_t cntr_clone(int cgroup_fd)
 {
     const int namespace_flags =
         CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWPID |
@@ -249,7 +249,13 @@ static pid_t cntr_clone(cntr_config_t *config, int cgroup_fd)
         .exit_signal = SIGCHLD,
         .cgroup = cgroup_fd
     };
+    char *const *init_argv = cntr_settings_init_get();
     pid_t pid;
+
+    if (init_argv[0] == NULL) {
+        fprintf(stderr, "[x] Failed to execute init: init argv not set\n");
+        return -1;
+    }
 
     pid = syscall(SYS_clone3, &args, sizeof(args));
     if (pid == -1) {
@@ -258,14 +264,15 @@ static pid_t cntr_clone(cntr_config_t *config, int cgroup_fd)
     }
 
     if (pid == 0) {
-        cntr_init(config);
-        assert(1);
+        execve(init_argv[0], init_argv, NULL);
+        perror("[x] Failed to execute init");
+        (void)cntr_init;
     }
 
     return pid;
 }
 
-static pid_t cntr_create_internal(uuid_t id, cntr_config_t *config)
+static pid_t cntr_create_internal(uuid_t id)
 {
     int cgroup_fd;
     pid_t pid;
@@ -274,7 +281,7 @@ static pid_t cntr_create_internal(uuid_t id, cntr_config_t *config)
     if (cgroup_fd == -1)
         return -1;
 
-    pid = cntr_clone(config, cgroup_fd);
+    pid = cntr_clone(cgroup_fd);
     close(cgroup_fd);
 
     return pid;
@@ -307,7 +314,7 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
     uuid_copy(container.id, id);
     container.config = *config;
 
-    container.pid = cntr_create_internal(id, config);
+    container.pid = cntr_create_internal(id);
     if (container.pid == -1)
         goto error_del_cgroup;
 
