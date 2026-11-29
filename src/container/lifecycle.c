@@ -16,16 +16,15 @@
 #include <linux/limits.h>
 #include <uuid/uuid.h>
 #include "utils/file.h"
-#include "container/common.h"
+#include "container/container.h"
 #include "container/filesystem.h"
 #include "container/capabilities.h"
 #include "container/creds.h"
 #include "container/resources.h"
-#include "container/container.h"
+#include "container/settings.h"
+#include "container/lifecycle.h"
 
 #define CNTR_GEN_HOSTNAME_LEN 13
-
-static char *cntr_root_path = NULL;
 
 static int cntr_proc_starttime_get(pid_t pid, uint64_t *out)
 {
@@ -142,15 +141,16 @@ static int cntr_start_time_resolve(pid_t pid, uint64_t *out)
 
 static int cntr_workspace_path_resolve(uuid_t id, char *buf, size_t size)
 {
+    const char *root_path = cntr_settings_root_get();
     char uuid_string[UUID_STR_LEN];
 
-    if (cntr_root_path == NULL) {
-        fprintf(stderr, "[x] Failed to resolve workspace path, root not set\n");
+    if (root_path == NULL) {
+        fprintf(stderr, "[x] Failed to resolve workspace path: root path not set\n");
         return -1;
     }
 
     uuid_unparse_lower(id, uuid_string);
-    snprintf(buf, size, "%s/%s", cntr_root_path, uuid_string);
+    snprintf(buf, size, "%s/%s", root_path, uuid_string);
 
     return 0;
 }
@@ -270,7 +270,7 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
 {
     char hostname[HOST_NAME_MAX];
     char workspace_path[PATH_MAX];
-    cntr_state_t state = {0};
+    cntr_t container = {0};
     int err;
 
     if (config->hostname == NULL) {
@@ -290,19 +290,19 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
     if (err)
         goto error_del_workspace;
 
-    uuid_copy(state.id, id);
-    state.config = *config;
+    uuid_copy(container.id, id);
+    container.config = *config;
 
-    state.pid = cntr_create_internal(id, config);
-    if (state.pid == -1)
+    container.pid = cntr_create_internal(id, config);
+    if (container.pid == -1)
         goto error_del_cgroup;
 
-    err = cntr_start_time_resolve(state.pid, &state.start_time);
+    err = cntr_start_time_resolve(container.pid, &container.start_time);
     if (err)
         // TODO: cleanup created process
         goto error_del_cgroup;
 
-    *out = state.pid;
+    *out = container.pid;
     return 0;
 
 error_del_cgroup:
@@ -331,28 +331,6 @@ int cntr_delete(uuid_t id)
         perror("[x] Failed to delete container workspace");
         return -1;
     }
-
-    return 0;
-}
-
-int cntr_settings_set_root(const char *path)
-{
-    char *copy;
-
-    if (path == NULL) {
-        fprintf(stderr, "[x] Failed to set root, null provided\n");
-        return -1;
-    }
-
-    copy = strdup(path);
-    if (copy == NULL) {
-        perror("[x] Failed to allocate root path");
-        return -1;
-    }
-
-    if (cntr_root_path != NULL)
-        free(cntr_root_path);
-    cntr_root_path = copy;
 
     return 0;
 }

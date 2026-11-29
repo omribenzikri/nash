@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <sys/stat.h>
-#include <container/container.h>
+#include <container/settings.h>
 #include "utils/file.h"
 #include "engine/common/constants.h"
 #include "engine/persistence/database.h"
@@ -51,7 +51,7 @@ int nsh_engine_startup()
     err = nsh_engine_workdir_create() ||
           nsh_engine_tempdir_create() ||
           nsh_database_create()       ||
-          cntr_settings_set_root(NSH_TEMPDIR);
+          cntr_settings_root_set(NSH_TEMPDIR);
 
     return err ? -1 : 0;
 }

@@ -4,7 +4,7 @@
 #include <sys/types.h>
 #include <linux/limits.h>
 #include <uuid/uuid.h>
-#include <container/common.h>
+#include <container/container.h>
 #include "engine/container/init.h"
 
 typedef struct {

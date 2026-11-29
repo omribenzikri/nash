@@ -4,7 +4,7 @@
 #include <sys/stat.h>
 #include <linux/limits.h>
 #include <uuid/uuid.h>
-#include <container/container.h>
+#include <container/lifecycle.h>
 #include "utils/file.h"
 #include "engine/common/constants.h"
 #include "engine/image/image.h"

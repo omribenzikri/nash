@@ -9,7 +9,7 @@
 #include "utils/macros.h"
 #include "utils/dynarray.h"
 #include <container/creds.h>
-#include <container/common.h>
+#include <container/container.h>
 #include "engine/common/container_config.h"
 #include "engine/container/config/env.h"
 #include "engine/container/config/creds.h"

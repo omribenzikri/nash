@@ -2,7 +2,7 @@
 #define _NASH_ENGINE_CONTAINER_INIT_H
 
 #include <container/resources.h>
-#include <container/common.h>
+#include <container/container.h>
 #include "engine/common/container_config.h"
 
 typedef struct {
