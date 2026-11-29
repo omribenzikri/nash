@@ -25,4 +25,6 @@ typedef struct {
     cntr_config_t config;
 } cntr_t;
 
+int cntr_dump(cntr_t *container, const char *filename);
+
 #endif

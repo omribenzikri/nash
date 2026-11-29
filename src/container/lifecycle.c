@@ -155,6 +155,20 @@ static int cntr_workspace_path_resolve(uuid_t id, char *buf, size_t size)
     return 0;
 }
 
+static int cntr_state_store(cntr_t *container, const char *workspace_path)
+{
+    char state_path[PATH_MAX * 2];
+    int err;
+
+    snprintf(state_path, sizeof(state_path), "%s/state.json", workspace_path);
+
+    err = cntr_dump(container, state_path);
+    if (err)
+        return -1;
+
+    return 0;
+}
+
 static void cntr_hostname_generate(uuid_t id, char *buf, size_t size)
 {
     char uuid_string[UUID_STR_LEN];
@@ -298,6 +312,11 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
         goto error_del_cgroup;
 
     err = cntr_start_time_resolve(container.pid, &container.start_time);
+    if (err)
+        // TODO: cleanup created process
+        goto error_del_cgroup;
+
+    err = cntr_state_store(&container, workspace_path);
     if (err)
         // TODO: cleanup created process
         goto error_del_cgroup;
