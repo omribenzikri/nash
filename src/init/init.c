@@ -1,9 +1,9 @@
 #include <stdlib.h>
-#include <stdio.h>
+#include "container/init.h"
 
 int main()
 {
-    printf("Hello World\n");
+    int err = cntr_init();
 
-    return EXIT_SUCCESS;
+    return err ? EXIT_FAILURE : EXIT_SUCCESS;
 }

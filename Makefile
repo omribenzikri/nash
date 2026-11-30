@@ -25,6 +25,7 @@ UTILS_OBJ   := $(call to_obj,$(call find_src,utils))
 ALL_OBJ := $(NASH_OBJ) $(INIT_OBJ) $(LIBCNTR_OBJ) $(UTILS_OBJ)
 
 NASH_TO_LIBCNTR := $(shell realpath -m --relative-to=$(dir $(NASH_BIN)) $(dir $(LIBCNTR_BIN)))
+INIT_TO_LIBCNTR := $(shell realpath -m --relative-to=$(dir $(INIT_BIN)) $(dir $(LIBCNTR_BIN)))
 
 # ---- Toolchain & flags -------------------------------------------------------
 CC       := gcc
@@ -49,7 +50,7 @@ INIT_SHARED_LIBS      := sodium blake3 collectc
 INIT_INTERNAL_LIBS    := $(LIBCNTR_NAME)
 
 LIBCNTR_STATIC_LIBS   :=
-LIBCNTR_SHARED_LIBS   := uuid cap
+LIBCNTR_SHARED_LIBS   := uuid cap json-c
 
 # ---- Top-level targets -------------------------------------------------------
 .PHONY: all clean nash init libcntr
@@ -76,8 +77,11 @@ $(LIBCNTR_BIN): $(LIBCNTR_OBJ) $(UTILS_OBJ)
 $(INIT_BIN): $(INIT_OBJ) $(UTILS_OBJ)
 	@mkdir -p $(@D)
 	@$(CC) $(LDFLAGS) $^ \
+	    -L$(dir $(LIBCNTR_BIN)) \
+	    $(call shared_libs,$(INIT_INTERNAL_LIBS)) \
 	    $(call static_libs,$(INIT_STATIC_LIBS)) \
 	    $(call shared_libs,$(INIT_SHARED_LIBS)) \
+		-Wl,-rpath,'$$ORIGIN/$(INIT_TO_LIBCNTR)' \
 	    $(LDLIBS) -o $@
 
 $(NASH_BIN): $(NASH_OBJ) $(UTILS_OBJ) $(LIBCNTR_BIN)

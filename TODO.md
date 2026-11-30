@@ -7,3 +7,4 @@
 * Refcount blobs by the number of referencing manifests
 * Fix import-delete race conditions
 * Error handling in JSON serialization
+* Close inherited file descriptors in init

@@ -12,6 +12,7 @@
 #include <sys/syscall.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/socket.h>
 #include <linux/sched.h>
 #include <linux/limits.h>
 #include <uuid/uuid.h>
@@ -21,6 +22,7 @@
 #include "container/capabilities.h"
 #include "container/creds.h"
 #include "container/resources.h"
+#include "container/common.h"
 #include "container/settings.h"
 #include "container/lifecycle.h"
 
@@ -239,65 +241,91 @@ static int cntr_init(cntr_config_t *config)
     exit(EXIT_FAILURE);
 }
 
-static pid_t cntr_clone(int cgroup_fd)
+static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
 {
     const int namespace_flags =
         CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWPID |
         CLONE_NEWIPC | CLONE_NEWCGROUP | CLONE_NEWTIME;
-    struct clone_args args = {
-        .flags  = namespace_flags | CLONE_INTO_CGROUP,
-        .exit_signal = SIGCHLD,
-        .cgroup = cgroup_fd
-    };
-    char *const *init_argv = cntr_settings_init_get();
+    struct clone_args args = {0};
+
+    char boot_sockfd_env[64];
+    char *const init_envp[] = { boot_sockfd_env, NULL };
+    char *const *init_argv;
+    int cgroup_fd;
     pid_t pid;
 
+    init_argv = cntr_settings_init_get();
     if (init_argv[0] == NULL) {
         fprintf(stderr, "[x] Failed to execute init: init argv not set\n");
         return -1;
     }
+
+    snprintf(boot_sockfd_env, sizeof(boot_sockfd_env),
+        "%s=%d", CNTR_BOOTSTRAP_SOCKFD_ENV, sockfd);
+
+    cgroup_fd = cntr_cgroup_open(id);
+    if (cgroup_fd == -1)
+        return -1;
+
+    args.flags = namespace_flags | CLONE_INTO_CGROUP;
+    args.exit_signal = SIGCHLD;
+    args.cgroup = cgroup_fd;
 
     pid = syscall(SYS_clone3, &args, sizeof(args));
     if (pid == -1) {
         perror("[x] Container clone failed");
         return -1;
     }
+    close(cgroup_fd);
 
     if (pid == 0) {
-        execve(init_argv[0], init_argv, NULL);
+        execve(init_argv[0], init_argv, init_envp);
         perror("[x] Failed to execute init");
+        exit(EXIT_FAILURE);
         (void)cntr_init;
     }
 
-    return pid;
+    *out = pid;
+    return 0;
 }
 
-static pid_t cntr_create_internal(uuid_t id)
+static int cntr_create_internal(
+    cntr_t *container, int sock_fds[2], const char *workspace_path)
 {
-    int cgroup_fd;
-    pid_t pid;
+    int err;
 
-    cgroup_fd = cntr_cgroup_open(id);
-    if (cgroup_fd == -1)
+    err = cntr_clone(container->id, sock_fds[1], &container->pid);
+    if (err)
         return -1;
 
-    pid = cntr_clone(cgroup_fd);
-    close(cgroup_fd);
+    err = cntr_start_time_resolve(container->pid, &container->start_time);
+    if (err)
+        // TODO: cleanup created process
+        return -1;
 
-    return pid;
+    err = cntr_state_store(container, workspace_path);
+    if (err)
+        // TODO: cleanup created process
+        return -1;
+
+    return 0;
 }
 
 int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
 {
+    cntr_t container = {0};
     char hostname[HOST_NAME_MAX];
     char workspace_path[PATH_MAX];
-    cntr_t container = {0};
+    int sock_fds[2];
     int err;
 
     if (config->hostname == NULL) {
         cntr_hostname_generate(id, hostname, sizeof(hostname));
         config->hostname = hostname;
     }
+
+    uuid_copy(container.id, id);
+    container.config = *config;
 
     cntr_workspace_path_resolve(id, workspace_path, sizeof(workspace_path));
 
@@ -311,19 +339,15 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
     if (err)
         goto error_del_workspace;
 
-    uuid_copy(container.id, id);
-    container.config = *config;
-
-    container.pid = cntr_create_internal(id);
-    if (container.pid == -1)
+    err = socketpair(AF_UNIX, SOCK_STREAM, 0, sock_fds);
+    if (err) {
+        perror("[x] Failed to create bootstrap socket pair");
         goto error_del_cgroup;
+    }
 
-    err = cntr_start_time_resolve(container.pid, &container.start_time);
-    if (err)
-        // TODO: cleanup created process
-        goto error_del_cgroup;
-
-    err = cntr_state_store(&container, workspace_path);
+    err = cntr_create_internal(&container, sock_fds, workspace_path);
+    close(sock_fds[0]);
+    close(sock_fds[1]);
     if (err)
         // TODO: cleanup created process
         goto error_del_cgroup;
