@@ -27,4 +27,6 @@ typedef struct {
 
 int cntr_dump(cntr_t *container, const char *filename);
 
+char *cntr_config_serialize(cntr_config_t *config);
+
 #endif

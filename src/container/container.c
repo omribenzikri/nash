@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <string.h>
 #include <stddef.h>
 #include <linux/limits.h>
 #include <uuid/uuid.h>
@@ -87,7 +88,7 @@ int cntr_dump(cntr_t *container, const char *filename)
     json = cntr_to_json(container);
 
     err = json_object_to_file_ext(filename, json,
-        JSON_C_TO_STRING_PRETTY | JSON_C_TO_STRING_SPACED);
+        JSON_C_TO_STRING_PRETTY | JSON_C_TO_STRING_SPACED | JSON_C_TO_STRING_NOSLASHESCAPE);
     if (err) {
         fprintf(stderr, "[x] Failed to dump state: %s",
             json_util_get_last_err());
@@ -95,4 +96,22 @@ int cntr_dump(cntr_t *container, const char *filename)
     }
 
     return 0;
+}
+
+char *cntr_config_serialize(cntr_config_t *config)
+{
+    const char *serialized;
+    char *copy;
+    json_object *json;
+
+    json = cntr_config_to_json(config);
+    serialized = json_object_to_json_string_ext(json, JSON_C_TO_STRING_NOSLASHESCAPE);
+
+    copy = strdup(serialized);
+    if (copy == NULL) {
+        perror("[x] Failed to allocate serialized config");
+        return NULL;
+    }
+
+    return copy;
 }

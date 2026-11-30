@@ -16,7 +16,7 @@ static int cntr_boot_sockfd_resolve()
 
     val = getenv(CNTR_BOOTSTRAP_SOCKFD_ENV);
     if (val == NULL) {
-        fprintf(stderr, "[x] Failed init: missing %s\n", CNTR_BOOTSTRAP_SOCKFD_ENV);
+        fprintf(stderr, "[x] Failed init: missing " CNTR_BOOTSTRAP_SOCKFD_ENV);
         return -1;
     }
 
