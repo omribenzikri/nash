@@ -310,6 +310,8 @@ int nsh_run_config_init(cntr_config_t *config, nsh_init_context_t *ctx)
     if (err)
         goto error_free_env;
 
+    config->resources = ctx->user_params->resources;
+
     return 0;
 
 error_free_env:
