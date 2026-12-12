@@ -18,9 +18,6 @@
 #include <uuid/uuid.h>
 #include "utils/file.h"
 #include "container/container.h"
-#include "container/filesystem.h"
-#include "container/capabilities.h"
-#include "container/creds.h"
 #include "container/resources.h"
 #include "container/common.h"
 #include "container/settings.h"
@@ -218,63 +215,6 @@ static void cntr_hostname_generate(uuid_t id, char *buf, size_t size)
     snprintf(buf, size, "%s", hostname);
 }
 
-static int cntr_exec(cntr_config_t *config)
-{
-    char *path;
-    char **argv = NULL;
-    char **envp = NULL;
-
-    if (config->exec_len < 1) {
-        fprintf(stderr, "[x] Failed to execute: no executable provided\n");
-        goto error;
-    }
-
-    path = config->exec[0];
-
-    argv = realloc(config->exec, (config->exec_len + 1) * sizeof(*argv));
-    if (argv == NULL) {
-        perror("[x] Failed to allocate argv");
-        goto error;
-    }
-    argv[config->exec_len] = NULL;
-
-    envp = realloc(config->env, (config->env_len + 1) * sizeof(*envp));
-    if (envp == NULL) {
-        perror("[x] Failed to allocate envp");
-        goto error;
-    }
-    envp[config->env_len] = NULL;
-
-    execve(path, argv, envp);
-    perror("[x] Failed to execute container program");
-
-error:
-    if (argv) free(argv);
-    if (envp) free(envp);
-    return -1;
-}
-
-static int cntr_init(cntr_config_t *config)
-{
-    int err;
-
-    err = sethostname(config->hostname, strlen(config->hostname));
-    if (err) {
-        perror("[x] Failed to set container hostname");
-        return -1;
-    }
-
-    err = cntr_pivot_root(config->rootfs_path, config->workdir) ||
-          cntr_filesystem_init() ||
-          cntr_caps_drop() ||
-          cntr_creds_set(&config->creds);
-    if (err)
-        exit(EXIT_FAILURE);
-
-    cntr_exec(config);
-    exit(EXIT_FAILURE);
-}
-
 static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
 {
     const int namespace_flags =
@@ -316,7 +256,6 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
         execve(init_argv[0], init_argv, init_envp);
         perror("[x] Failed to execute init");
         exit(EXIT_FAILURE);
-        (void)cntr_init;
     }
 
     *out = pid;
