@@ -27,4 +27,8 @@ typedef struct {
 
 int cntr_dump(cntr_t *container, const char *filename);
 
+int cntr_config_serialize(cntr_config_t *config, char **out);
+int cntr_config_parse(cntr_config_t *config, const char *in);
+void cntr_config_destroy(cntr_config_t *config);
+
 #endif

@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <grp.h>
@@ -26,4 +27,9 @@ int cntr_creds_set(cntr_creds_t *creds)
     }
 
     return 0;
+}
+
+void cntr_creds_destroy(cntr_creds_t *creds)
+{
+    free(creds->sup_gids);
 }

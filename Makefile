@@ -46,7 +46,7 @@ NASH_SHARED_LIBS      := uuid json-c sodium blake3 archive collectc sqlite3 smar
 NASH_INTERNAL_LIBS    := $(LIBCNTR_NAME)
 
 INIT_STATIC_LIBS      :=
-INIT_SHARED_LIBS      := sodium blake3 collectc
+INIT_SHARED_LIBS      := sodium blake3 collectc json-c
 INIT_INTERNAL_LIBS    := $(LIBCNTR_NAME)
 
 LIBCNTR_STATIC_LIBS   :=

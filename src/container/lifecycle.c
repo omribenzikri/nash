@@ -171,6 +171,40 @@ static int cntr_state_store(cntr_t *container, const char *workspace_path)
     return 0;
 }
 
+static int cntr_bootstrap(int sockfd, cntr_config_t *config)
+{
+    char *serialized;
+    size_t size;
+    ssize_t nwritten;
+    int err;
+    int ret = 0;
+
+    err = cntr_config_serialize(config, &serialized);
+    if (err) {
+        ret = -1;
+        goto out;
+    }
+
+    size = strlen(serialized) + 1;
+    if (size > CNTR_BOOTSTRAP_CONFIG_MAX_LEN) {
+        fprintf(stderr, "[x] Serialized bootstrap config exceeds max length\n");
+        ret = -1;
+        goto out_free_serialized;
+    }
+
+    nwritten = write(sockfd, serialized, size);
+    if (nwritten == -1) {
+        perror("[x] Failed to write bootstrap config");
+        ret = -1;
+        goto out_free_serialized;
+    }
+
+out_free_serialized:
+    free(serialized);
+out:
+    return ret;
+}
+
 static void cntr_hostname_generate(uuid_t id, char *buf, size_t size)
 {
     char uuid_string[UUID_STR_LEN];
@@ -304,6 +338,11 @@ static int cntr_create_internal(
         return -1;
 
     err = cntr_state_store(container, workspace_path);
+    if (err)
+        // TODO: cleanup created process
+        return -1;
+
+    err = cntr_bootstrap(sock_fds[0], &container->config);
     if (err)
         // TODO: cleanup created process
         return -1;
