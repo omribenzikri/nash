@@ -31,24 +31,19 @@ int cntr_settings_root_set(const char *path)
     return 0;
 }
 
-char *const *cntr_settings_init_get(void)
+const char **cntr_settings_init_get(void)
 {
-    return cntr_init_argv;
+    return (const char **)cntr_init_argv;
 }
 
-int cntr_settings_init_set(char *const *argv)
+int cntr_settings_init_set(const char **argv)
 {
     char **new = NULL;
     size_t len = 0;
     size_t nalloc = 0;
 
     if (argv != NULL) {
-        for (size_t i = 0; argv[i] != NULL; i++)
-            len++;
-        if (len == 0) {
-            fprintf(stderr, "[x] Failed to set init: 0 args\n");
-            goto error;
-        }
+        for (size_t i = 0; argv[i] != NULL; i++) len++;
 
         new = calloc(len + 1, sizeof(*new));
         if (new == NULL) {
@@ -59,7 +54,7 @@ int cntr_settings_init_set(char *const *argv)
         for (size_t i = 0; i < len; i++) {
             new[i] = strdup(argv[i]);
             if (new[i] == NULL) {
-                perror("[x] Failed to allocate init arg");
+                perror("[x] Failed to allocate init argv element");
                 goto error_free_new;
             }
             nalloc++;

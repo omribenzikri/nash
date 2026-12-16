@@ -4,7 +4,7 @@
 const char *cntr_settings_root_get(void);
 int cntr_settings_root_set(const char *path);
 
-char *const *cntr_settings_init_get(void);
-int cntr_settings_init_set(char *const *argv);
+const char **cntr_settings_init_get(void);
+int cntr_settings_init_set(const char **argv);
 
 #endif

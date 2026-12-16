@@ -66,7 +66,7 @@ static int nsh_runtime_configure()
     snprintf(init_path, sizeof(init_path), "%s/nash-init", dirname(engine_path));
 
     err = cntr_settings_root_set(NSH_TEMPDIR) ||
-          cntr_settings_init_set(init_argv);
+          cntr_settings_init_set((const char **)init_argv);
 
     return err ? -1 : 0;
 }

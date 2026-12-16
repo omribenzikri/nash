@@ -223,10 +223,11 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
     struct clone_args args = {0};
 
     char boot_sockfd_env[64];
-    char *const init_envp[] = { boot_sockfd_env, NULL };
-    char *const *init_argv;
     int cgroup_fd;
     pid_t pid;
+
+    const char **init_argv;
+    const char *init_envp[] = { boot_sockfd_env, NULL };
 
     init_argv = cntr_settings_init_get();
     if (init_argv[0] == NULL) {
@@ -253,7 +254,8 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
     close(cgroup_fd);
 
     if (pid == 0) {
-        execve(init_argv[0], init_argv, init_envp);
+        // According to POSIX, execve doesn't modify the strings in argv[] and envp[]
+        execve(init_argv[0], (char **)init_argv, (char **)init_envp);
         perror("[x] Failed to execute init");
         exit(EXIT_FAILURE);
     }
