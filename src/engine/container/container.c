@@ -42,6 +42,7 @@ static int nsh_container_init_internal(
     int err;
 
     uuid_generate_random(container->id);
+    uuid_copy(ctx.container_id, container->id);
 
     nsh_resolve_container_workdir_path(container->id,
         workdir_path, sizeof(workdir_path));

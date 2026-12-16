@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <assert.h>
+#include <limits.h>
 #include <linux/limits.h>
 #include <collectc/cc_common.h>
 #include <collectc/cc_array.h>
@@ -17,6 +18,18 @@
 
 #define NSH_DEFAULT_WORKING_DIRECTORY "/"
 #define NSH_DEFAULT_USER "root"
+#define NSH_GEN_HOSTNAME_LEN 13
+
+static char *nsh_generate_hostname(uuid_t id)
+{
+    char uuid_string[UUID_STR_LEN];
+
+    assert(NSH_GEN_HOSTNAME_LEN < HOST_NAME_MAX);
+    assert(NSH_GEN_HOSTNAME_LEN < UUID_STR_LEN);
+    uuid_unparse_lower(id, uuid_string);
+
+    return strdup(uuid_string + sizeof(uuid_string) - NSH_GEN_HOSTNAME_LEN);
+}
 
 static int nsh_run_config_rootfs_path_init(
     char **rootfs_path, nsh_init_context_t *ctx)
@@ -35,17 +48,14 @@ static int nsh_run_config_rootfs_path_init(
 static int nsh_run_config_hostname_init(
     char **hostname, nsh_init_context_t *ctx)
 {
-    if (ctx->user_params->hostname == NULL) {
-        *hostname = NULL;
-        return 0;
-    }
+    *hostname = ctx->user_params->hostname == NULL
+        ? nsh_generate_hostname(ctx->container_id)
+        : strndup(ctx->user_params->hostname, PATH_MAX);
 
-    *hostname = strndup(ctx->user_params->hostname, PATH_MAX);
     if (*hostname == NULL) {
         perror("[x] Failed to allocate hostname");
         return -1;
     }
-
     return 0;
 }
 

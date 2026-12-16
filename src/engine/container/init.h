@@ -13,6 +13,7 @@ typedef struct {
 } nsh_container_params_t;
 
 typedef struct {
+    uuid_t container_id;
     char *rootfs_path;
     nsh_container_params_t *user_params;
     nsh_container_config_t *image_config;

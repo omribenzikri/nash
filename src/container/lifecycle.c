@@ -3,11 +3,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <string.h>
-#include <assert.h>
-#include <unistd.h>
 #include <signal.h>
+#include <unistd.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <sys/syscall.h>
 #include <sys/stat.h>
@@ -15,151 +14,44 @@
 #include <sys/socket.h>
 #include <linux/sched.h>
 #include <linux/limits.h>
+#include <linux/close_range.h>
 #include <uuid/uuid.h>
 #include "utils/file.h"
+#include "utils/sys.h"
 #include "container/container.h"
 #include "container/resources.h"
 #include "container/common.h"
 #include "container/settings.h"
 #include "container/lifecycle.h"
 
-#define CNTR_GEN_HOSTNAME_LEN 13
-
-static int cntr_proc_starttime_get(pid_t pid, uint64_t *out)
+static int cntr_workdir_path_resolve(uuid_t id, char *buf, size_t size)
 {
-    char path[PATH_MAX];
-    FILE *stream;
-    char buffer[4096];
-    size_t nread;
-    char *cursor;
-    char *end;
-    int ret = 0;
-
-    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
-
-    stream = fopen(path, "r");
-    if (stream == NULL) {
-        perror("[x] Failed to open process stat file");
-        ret = -1;
-        goto out;
-    }
-
-    nread = fread(buffer, 1, sizeof(buffer) - 1, stream);
-    if (nread == 0) {
-        perror("[x] Failed to read from process stat file");
-        ret = -1;
-        goto out_close_stream;
-    }
-    buffer[nread] = '\0';
-
-    // Skip the comm field (which can contain spaces)
-    cursor = strrchr(buffer, ')');
-    if (cursor == NULL) {
-        fprintf(stderr, "[x] Failed to parse process stat file\n");
-        ret = -1;
-        goto out_close_stream;
-    }
-    cursor += 3;
-
-    // Skip fields 3..21
-    for (int i = 0; i < 19; i++) {
-        cursor = strchr(cursor, ' ');
-        if (cursor == NULL) {
-            fprintf(stderr, "[x] Failed to parse process stat file\n");
-            ret = -1;
-            goto out_close_stream;
-        }
-        cursor++;
-    }
-
-    *out = strtoull(cursor, &end, 10);
-    if (end == cursor) {
-        fprintf(stderr, "[x] Failed to parse process start time\n");
-        ret = -1;
-        goto out_close_stream;
-    }
-
-out_close_stream:
-    fclose(stream);
-out:
-    return ret;
-}
-
-static int cntr_proc_btime_get(uint64_t *out)
-{
-    FILE *stream;
-    char buffer[4096];
-    uint64_t btime;
-    int matched;
-    int ret = 0;
-
-    stream = fopen("/proc/stat", "r");
-    if (stream == NULL) {
-        perror("[x] Failed to open stat file");
-        ret = -1;
-        goto out;
-    }
-
-    while (fgets(buffer, sizeof(buffer), stream) != NULL) {
-        matched = sscanf(buffer, "btime %lu", &btime);
-        if (matched == 1) {
-            *out = btime;
-            goto out_close_stream;
-        }
-    }
-
-    fprintf(stderr, "[x] Failed to read boot time\n");
-    ret = -1;
-
-out_close_stream:
-    fclose(stream);
-out:
-    return ret;
-}
-
-static int cntr_start_time_resolve(pid_t pid, uint64_t *out)
-{
-    uint64_t ticks;
-    uint64_t btime;
-    long hz;
-    int err;
-
-    err = cntr_proc_starttime_get(pid, &ticks);
-    if (err)
-        return -1;
-
-    err = cntr_proc_btime_get(&btime);
-    if (err)
-        return -1;
-
-    hz = sysconf(_SC_CLK_TCK);
-    *out = (btime + (ticks / hz));
-
-    return 0;
-}
-
-static int cntr_workspace_path_resolve(uuid_t id, char *buf, size_t size)
-{
-    const char *root_path = cntr_settings_root_get();
+    const char *workspace_path;
     char uuid_string[UUID_STR_LEN];
 
-    if (root_path == NULL) {
-        fprintf(stderr, "[x] Failed to resolve workspace path: root path not set\n");
+    workspace_path = cntr_settings_workspace_get();
+    if (workspace_path == NULL) {
+        fprintf(stderr, "[x] Failed to resolve workdir path: workspace path not set\n");
         return -1;
     }
 
     uuid_unparse_lower(id, uuid_string);
-    snprintf(buf, size, "%s/%s", root_path, uuid_string);
+    snprintf(buf, size, "%s/%s", workspace_path, uuid_string);
 
     return 0;
 }
 
-static int cntr_state_store(cntr_t *container, const char *workspace_path)
+static void cntr_statefile_path_resolve(const char *workdir_path, char *buf, size_t size)
+{
+    snprintf(buf, size, "%s/state.json", workdir_path);
+}
+
+static int cntr_state_store(cntr_t *container, const char *workdir_path)
 {
     char state_path[PATH_MAX * 2];
     int err;
 
-    snprintf(state_path, sizeof(state_path), "%s/state.json", workspace_path);
+    cntr_statefile_path_resolve(workdir_path, state_path, sizeof(state_path));
 
     err = cntr_dump(container, state_path);
     if (err)
@@ -202,17 +94,26 @@ out:
     return ret;
 }
 
-static void cntr_hostname_generate(uuid_t id, char *buf, size_t size)
+static int cntr_startup(const char **argv, const char **envp, int sockfd)
 {
-    char uuid_string[UUID_STR_LEN];
-    char *hostname;
+    int err;
 
-    assert(CNTR_GEN_HOSTNAME_LEN < HOST_NAME_MAX);
-    assert(CNTR_GEN_HOSTNAME_LEN < UUID_STR_LEN);
-    uuid_unparse_lower(id, uuid_string);
+    err = close_range(STDERR_FILENO + 1, UINT_MAX, CLOSE_RANGE_CLOEXEC);
+    if (err) {
+        perror("[x] Failed to close inherited fds");
+        return -1;
+    }
 
-    hostname = uuid_string + sizeof(uuid_string) - CNTR_GEN_HOSTNAME_LEN;
-    snprintf(buf, size, "%s", hostname);
+    err = fcntl(sockfd, F_SETFD, 0);
+    if (err) {
+        perror("[x] Failed to clear sockfd flags");
+        return -1;
+    }
+
+    // According to POSIX, execve doesn't modify the strings in argv[] and envp[]
+    execve(argv[0], (char **)argv, (char **)envp);
+    perror("[x] Failed to execute init");
+    return -1;
 }
 
 static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
@@ -221,13 +122,10 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
         CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWPID |
         CLONE_NEWIPC | CLONE_NEWCGROUP | CLONE_NEWTIME;
     struct clone_args args = {0};
-
-    char boot_sockfd_env[64];
+    const char **init_argv;
+    char sockfd_env[64];
     int cgroup_fd;
     pid_t pid;
-
-    const char **init_argv;
-    const char *init_envp[] = { boot_sockfd_env, NULL };
 
     init_argv = cntr_settings_init_get();
     if (init_argv[0] == NULL) {
@@ -235,7 +133,7 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
         return -1;
     }
 
-    snprintf(boot_sockfd_env, sizeof(boot_sockfd_env),
+    snprintf(sockfd_env, sizeof(sockfd_env),
         "%s=%d", CNTR_BOOTSTRAP_SOCKFD_ENV, sockfd);
 
     cgroup_fd = cntr_cgroup_open(id);
@@ -247,25 +145,24 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
     args.cgroup = cgroup_fd;
 
     pid = syscall(SYS_clone3, &args, sizeof(args));
+    close(cgroup_fd);
+
     if (pid == -1) {
         perror("[x] Container clone failed");
         return -1;
     }
-    close(cgroup_fd);
-
-    if (pid == 0) {
-        // According to POSIX, execve doesn't modify the strings in argv[] and envp[]
-        execve(init_argv[0], (char **)init_argv, (char **)init_envp);
-        perror("[x] Failed to execute init");
+    else if (pid == 0) {
+        cntr_startup(init_argv, (const char *[]){sockfd_env, NULL}, sockfd);
         exit(EXIT_FAILURE);
     }
-
-    *out = pid;
-    return 0;
+    else {
+        *out = pid;
+        return 0;
+    }
 }
 
 static int cntr_create_internal(
-    cntr_t *container, int sock_fds[2], const char *workspace_path)
+    cntr_t *container, int sock_fds[2], const char *workdir_path)
 {
     int err;
 
@@ -273,12 +170,12 @@ static int cntr_create_internal(
     if (err)
         return -1;
 
-    err = cntr_start_time_resolve(container->pid, &container->start_time);
+    err = get_proc_start_time(container->pid, &container->start_time);
     if (err)
         // TODO: cleanup created process
         return -1;
 
-    err = cntr_state_store(container, workspace_path);
+    err = cntr_state_store(container, workdir_path);
     if (err)
         // TODO: cleanup created process
         return -1;
@@ -293,31 +190,25 @@ static int cntr_create_internal(
 
 int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
 {
+    char workdir_path[PATH_MAX];
     cntr_t container = {0};
-    char hostname[HOST_NAME_MAX];
-    char workspace_path[PATH_MAX];
     int sock_fds[2];
     int err;
-
-    if (config->hostname == NULL) {
-        cntr_hostname_generate(id, hostname, sizeof(hostname));
-        config->hostname = hostname;
-    }
 
     uuid_copy(container.id, id);
     container.config = *config;
 
-    cntr_workspace_path_resolve(id, workspace_path, sizeof(workspace_path));
+    cntr_workdir_path_resolve(id, workdir_path, sizeof(workdir_path));
 
-    err = mkdir(workspace_path, S_IRWXU);
+    err = mkdir(workdir_path, S_IRWXU);
     if (err) {
-        perror("[x] Failed to create container workspace");
+        perror("[x] Failed to create container workdir");
         goto error;
     }
 
     err = cntr_cgroup_create(id, &config->resources);
     if (err)
-        goto error_del_workspace;
+        goto error_del_workdir;
 
     err = socketpair(AF_UNIX, SOCK_STREAM, 0, sock_fds);
     if (err) {
@@ -325,7 +216,7 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
         goto error_del_cgroup;
     }
 
-    err = cntr_create_internal(&container, sock_fds, workspace_path);
+    err = cntr_create_internal(&container, sock_fds, workdir_path);
     close(sock_fds[0]);
     close(sock_fds[1]);
     if (err)
@@ -337,28 +228,28 @@ int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
 
 error_del_cgroup:
     cntr_cgroup_delete(id);
-error_del_workspace:
-    err = rmdir_recursive(workspace_path);
+error_del_workdir:
+    err = rmdir_recursive(workdir_path);
     if (err)
-        perror("[x] Failed to delete container workspace");
+        perror("[x] Failed to delete container workdir");
 error:
     return -1;
 }
 
 int cntr_delete(uuid_t id)
 {
-    char workspace_path[PATH_MAX];
+    char workdir_path[PATH_MAX];
     int err;
 
-    cntr_workspace_path_resolve(id, workspace_path, sizeof(workspace_path));
+    cntr_workdir_path_resolve(id, workdir_path, sizeof(workdir_path));
 
     err = cntr_cgroup_delete(id);
     if (err)
         return -1;
 
-    err = rmdir_recursive(workspace_path);
+    err = rmdir_recursive(workdir_path);
     if (err) {
-        perror("[x] Failed to delete container workspace");
+        perror("[x] Failed to delete container workdir");
         return -1;
     }
 

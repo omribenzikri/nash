@@ -4,15 +4,15 @@
 #include <stddef.h>
 #include "container/settings.h"
 
-static char *cntr_root_path = NULL;
+static char *cntr_workspace_path = NULL;
 static char **cntr_init_argv = NULL;
 
-const char *cntr_settings_root_get()
+const char *cntr_settings_workspace_get()
 {
-    return cntr_root_path;
+    return cntr_workspace_path;
 }
 
-int cntr_settings_root_set(const char *path)
+int cntr_settings_workspace_set(const char *path)
 {
     char *new = NULL;
 
@@ -24,10 +24,10 @@ int cntr_settings_root_set(const char *path)
         }
     }
 
-    if (cntr_root_path != NULL)
-        free(cntr_root_path);
+    if (cntr_workspace_path != NULL)
+        free(cntr_workspace_path);
 
-    cntr_root_path = new;
+    cntr_workspace_path = new;
     return 0;
 }
 
