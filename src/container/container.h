@@ -22,13 +22,20 @@ typedef struct {
     uuid_t id;
     pid_t pid;
     uint64_t start_time;
-    cntr_config_t config;
+    cntr_config_t *config;
+    char *workdir_path;
 } cntr_t;
 
-int cntr_dump(cntr_t *container, const char *filename);
-
+cntr_config_t *cntr_config_new(void);
+cntr_config_t *cntr_config_clone(cntr_config_t *config);
+void cntr_config_free(cntr_config_t *config);
+int cntr_config_parse(cntr_config_t *config, const char *str);
 int cntr_config_serialize(cntr_config_t *config, char **out);
-int cntr_config_parse(cntr_config_t *config, const char *in);
-void cntr_config_destroy(cntr_config_t *config);
+
+cntr_t *cntr_new(uuid_t id);
+cntr_t *cntr_load(uuid_t id);
+void cntr_free(cntr_t *container);
+int cntr_restore(cntr_t *container);
+int cntr_save(cntr_t *container);
 
 #endif

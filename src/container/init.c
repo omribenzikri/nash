@@ -88,29 +88,40 @@ static int cntr_boot_sockfd_resolve()
     return tmpfd;
 }
 
-static int cntr_boot_config_read(int sockfd, cntr_config_t *config)
+static int cntr_boot_config_read(int sockfd, cntr_config_t **out)
 {
+    cntr_config_t *config;
     char buf[CNTR_BOOTSTRAP_CONFIG_MAX_LEN];
     ssize_t nread;
     int err;
 
-    nread = read(sockfd, buf, sizeof(buf));
+    config = cntr_config_new();
+    if (config == NULL)
+        goto error;
+
+    nread = read(sockfd, buf, sizeof(buf) - 1);
     if (nread == -1) {
         perror("[x] Failed to read bootstrap config");
-        return -1;
+        goto error_free_config;
     }
     buf[nread] = '\0';
 
     err = cntr_config_parse(config, buf);
     if (err)
-        return -1;
+        goto error_free_config;
 
+    *out = config;
     return 0;
+
+error_free_config:
+    cntr_config_free(config);
+error:
+    return -1;
 }
 
 int cntr_init()
 {
-    cntr_config_t config;
+    cntr_config_t *config;
     int sockfd;
     int err;
     int ret = 0;
@@ -126,21 +137,22 @@ int cntr_init()
         ret = -1;
         goto out;
     }
+    close(sockfd);
 
-    err = cntr_prep(&config);
+    err = cntr_prep(config);
     if (err) {
         ret = -1;
         goto out_config_destroy;
     }
 
-    err = cntr_exec(&config);
+    err = cntr_exec(config);
     if (err) {
         ret = -1;
         goto out_config_destroy;
     }
 
 out_config_destroy:
-    cntr_config_destroy(&config);
+    cntr_config_free(config);
 out:
     return ret;
 }

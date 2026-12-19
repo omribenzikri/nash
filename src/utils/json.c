@@ -97,6 +97,38 @@ int json_get_object(json_object *obj, const char *key, json_object **out)
     return json_object_object_get_typed(obj, key, json_type_object, out);
 }
 
+int json_get_int32(json_object *obj, const char *key, int32_t *out)
+{
+    int64_t num;
+    int err;
+
+    err = json_get_int64(obj, key, &num);
+    if (err || num > INT32_MAX)
+        return -1;
+
+    *out = num;
+    return 0;
+}
+
+int json_get_int64(json_object *obj, const char *key, int64_t *out)
+{
+    json_object *val;
+    int64_t num;
+    int err;
+
+    err = json_object_object_get_typed(obj, key, json_type_int, &val);
+    if (err)
+        return -1;
+
+    errno = 0;
+    num = json_object_get_int64(val);
+    if (errno != 0)
+        return -1;
+
+    *out = num;
+    return 0;
+}
+
 int json_get_uint32(json_object *obj, const char *key, uint32_t *out)
 {
     uint64_t num;
@@ -268,6 +300,32 @@ int json_add_object(json_object *obj, const char *key, json_object *in)
 
     err = json_object_object_add(obj, key, in);
     return err ? -1 : 0;
+}
+
+int json_add_int32(json_object *obj, const char *key, int32_t in)
+{
+    return json_add_int64(obj, key, in);
+}
+
+int json_add_int64(json_object *obj, const char *key, int64_t in)
+{
+    json_object *val;
+    int err;
+
+    val = json_object_new_int64(in);
+    if (val == NULL)
+        goto error;
+
+    err = json_object_object_add(obj, key, val);
+    if (err)
+        goto error_free_val;
+
+    return 0;
+
+error_free_val:
+    json_object_put(val);
+error:
+    return -1;
 }
 
 int json_add_uint32(json_object *obj, const char *key, uint32_t in)

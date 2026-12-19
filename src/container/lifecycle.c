@@ -24,42 +24,6 @@
 #include "container/settings.h"
 #include "container/lifecycle.h"
 
-static int cntr_workdir_path_resolve(uuid_t id, char *buf, size_t size)
-{
-    const char *workspace_path;
-    char uuid_string[UUID_STR_LEN];
-
-    workspace_path = cntr_settings_workspace_get();
-    if (workspace_path == NULL) {
-        fprintf(stderr, "[x] Failed to resolve workdir path: workspace path not set\n");
-        return -1;
-    }
-
-    uuid_unparse_lower(id, uuid_string);
-    snprintf(buf, size, "%s/%s", workspace_path, uuid_string);
-
-    return 0;
-}
-
-static void cntr_statefile_path_resolve(const char *workdir_path, char *buf, size_t size)
-{
-    snprintf(buf, size, "%s/state.json", workdir_path);
-}
-
-static int cntr_state_store(cntr_t *container, const char *workdir_path)
-{
-    char state_path[PATH_MAX * 2];
-    int err;
-
-    cntr_statefile_path_resolve(workdir_path, state_path, sizeof(state_path));
-
-    err = cntr_dump(container, state_path);
-    if (err)
-        return -1;
-
-    return 0;
-}
-
 static int cntr_bootstrap(int sockfd, cntr_config_t *config)
 {
     char *serialized;
@@ -161,8 +125,7 @@ static int cntr_clone(uuid_t id, int sockfd, pid_t *out)
     }
 }
 
-static int cntr_create_internal(
-    cntr_t *container, int sock_fds[2], const char *workdir_path)
+static int cntr_create_process(cntr_t *container, int sock_fds[2])
 {
     int err;
 
@@ -175,12 +138,7 @@ static int cntr_create_internal(
         // TODO: cleanup created process
         return -1;
 
-    err = cntr_state_store(container, workdir_path);
-    if (err)
-        // TODO: cleanup created process
-        return -1;
-
-    err = cntr_bootstrap(sock_fds[0], &container->config);
+    err = cntr_bootstrap(sock_fds[0], container->config);
     if (err)
         // TODO: cleanup created process
         return -1;
@@ -188,70 +146,114 @@ static int cntr_create_internal(
     return 0;
 }
 
-int cntr_create(uuid_t id, cntr_config_t *config, pid_t *out)
+static int cntr_create_internal(cntr_t *container, int sock_fds[2])
 {
-    char workdir_path[PATH_MAX];
-    cntr_t container = {0};
-    int sock_fds[2];
     int err;
 
-    uuid_copy(container.id, id);
-    container.config = *config;
-
-    cntr_workdir_path_resolve(id, workdir_path, sizeof(workdir_path));
-
-    err = mkdir(workdir_path, S_IRWXU);
+    err = mkdir(container->workdir_path, S_IRWXU);
     if (err) {
         perror("[x] Failed to create container workdir");
         goto error;
     }
 
-    err = cntr_cgroup_create(id, &config->resources);
+    err = cntr_cgroup_create(container->id, &container->config->resources);
     if (err)
         goto error_del_workdir;
 
-    err = socketpair(AF_UNIX, SOCK_STREAM, 0, sock_fds);
-    if (err) {
-        perror("[x] Failed to create bootstrap socket pair");
+    err = cntr_create_process(container, sock_fds);
+    if (err)
         goto error_del_cgroup;
-    }
 
-    err = cntr_create_internal(&container, sock_fds, workdir_path);
-    close(sock_fds[0]);
-    close(sock_fds[1]);
+    err = cntr_save(container);
     if (err)
         // TODO: cleanup created process
         goto error_del_cgroup;
 
-    *out = container.pid;
     return 0;
 
 error_del_cgroup:
-    cntr_cgroup_delete(id);
+    cntr_cgroup_delete(container->id);
 error_del_workdir:
-    err = rmdir_recursive(workdir_path);
+    err = rmdir_recursive(container->workdir_path);
     if (err)
         perror("[x] Failed to delete container workdir");
 error:
     return -1;
 }
 
+int cntr_create(uuid_t id, cntr_config_t *config)
+{
+    cntr_t *container;
+    int sock_fds[2];
+    int err;
+    int ret = 0;
+
+    container = cntr_new(id);
+    if (container == NULL) {
+        ret = -1;
+        goto out;
+    }
+
+    container->config = cntr_config_clone(config);
+    if (container->config == NULL) {
+        ret = -1;
+        goto out_free_container;
+    }
+
+    err = socketpair(AF_UNIX, SOCK_STREAM, 0, sock_fds);
+    if (err) {
+        perror("[x] Failed to create bootstrap socketpair");
+        ret = -1;
+        goto out_free_container;
+    }
+
+    err = cntr_create_internal(container, sock_fds);
+    if (err) {
+        ret = -1;
+        goto out_close_sockerpair;
+    }
+
+out_close_sockerpair:
+    close(sock_fds[0]);
+    close(sock_fds[1]);
+out_free_container:
+    cntr_free(container);
+out:
+    return ret;
+}
+
+int cntr_inspect(uuid_t id, cntr_t **out)
+{
+    cntr_t *container;
+
+    container = cntr_load(id);
+    if (container == NULL)
+        return -1;
+
+    *out = container;
+    return 0;
+}
+
 int cntr_delete(uuid_t id)
 {
-    char workdir_path[PATH_MAX];
+    cntr_t *container;
     int err;
+    int ret = 0;
 
-    cntr_workdir_path_resolve(id, workdir_path, sizeof(workdir_path));
+    container = cntr_load(id);
+    if (container == NULL)
+        return -1;
 
     err = cntr_cgroup_delete(id);
     if (err)
-        return -1;
+        ret = -1;
 
-    err = rmdir_recursive(workdir_path);
+    err = rmdir_recursive(container->workdir_path);
     if (err) {
         perror("[x] Failed to delete container workdir");
-        return -1;
+        ret = -1;
     }
 
-    return 0;
+    cntr_free(container);
+    return ret;
 }

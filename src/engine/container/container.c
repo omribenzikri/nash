@@ -5,6 +5,7 @@
 #include <linux/limits.h>
 #include <uuid/uuid.h>
 #include <container/lifecycle.h>
+#include <container/container.h>
 #include "utils/file.h"
 #include "engine/common/constants.h"
 #include "engine/image/image.h"
@@ -119,6 +120,7 @@ static void nsh_container_destroy(nsh_container_t *container)
 nsh_container_t *nsh_container_create(nsh_container_params_t *params)
 {
     nsh_container_t *container;
+    cntr_t *cntr;
     int err;
 
     container = calloc(1, sizeof(*container));
@@ -131,12 +133,21 @@ nsh_container_t *nsh_container_create(nsh_container_params_t *params)
     if (err)
         goto error_free_container;
 
-    err = cntr_create(container->id, &container->config, &container->pid);
+    err = cntr_create(container->id, &container->config);
     if (err)
         goto error_cleanup_destroy_container;
 
+    err = cntr_inspect(container->id, &cntr);
+    if (err)
+        goto error_delete_container;
+
+    container->pid = cntr->pid;
+    cntr_free(cntr);
+
     return container;
 
+error_delete_container:
+    cntr_delete(container->id);
 error_cleanup_destroy_container:
     nsh_container_cleanup(container);
     nsh_container_destroy(container);
